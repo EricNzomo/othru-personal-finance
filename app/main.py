@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from calendar import monthrange
 from typing import Optional
 from app.auth_routes import router as auth_router
@@ -11,9 +11,19 @@ from sqlalchemy import text
 
 from .database import SessionLocal
 
+from app.bills import router as bills_router
+from app.debts import router as debts_router
+from app.financial_health import router as financial_health_router
+from app.subscriptions import router as subscriptions_router
+from fastapi import Query
+from app.subscriptions import require_feature
+
 app = FastAPI(title="Personal Finance API")
-app = FastAPI()
 app.include_router(auth_router)
+app.include_router(bills_router)
+app.include_router(debts_router)
+app.include_router(financial_health_router)
+app.include_router(subscriptions_router)
 
 
 app.add_middleware(
@@ -1013,6 +1023,8 @@ def get_dashboard(
     db = SessionLocal()
 
     try:
+        user_id = current_user["id"]
+
         income_result = db.execute(
             text(
                 """
@@ -1020,6 +1032,7 @@ def get_dashboard(
                 FROM income
                 WHERE income_date BETWEEN :first_day AND :last_day
                   AND user_id = :user_id
+                  AND COALESCE(is_debt_related, FALSE) = FALSE
                 """
             ),
             {
@@ -1037,6 +1050,7 @@ def get_dashboard(
                 WHERE transaction_type = 'expense'
                   AND transaction_date BETWEEN :first_day AND :last_day
                   AND user_id = :user_id
+                  AND COALESCE(is_debt_related, FALSE) = FALSE
                 """
             ),
             {
@@ -1063,6 +1077,35 @@ def get_dashboard(
 
         total_income = float(income_result.scalar() or 0)
         total_expenses = float(expense_result.scalar() or 0)
+
+        debt_movement_result = db.execute(
+            text("""
+                SELECT
+                    COALESCE(SUM(CASE
+                        WHEN movement_type = 'cash_inflow'
+                        THEN total_amount ELSE 0 END), 0) AS debt_cash_inflows,
+                    COALESCE(SUM(CASE
+                        WHEN movement_type = 'cash_outflow'
+                        THEN total_amount ELSE 0 END), 0) AS debt_cash_outflows,
+                    COALESCE(SUM(principal_amount), 0) AS debt_principal_movement,
+                    COALESCE(SUM(interest_amount), 0) AS debt_interest_movement
+                FROM debt_cash_movements
+                WHERE user_id = :user_id
+                  AND movement_date BETWEEN :first_day AND :last_day
+            """),
+            {
+                "user_id": user_id,
+                "first_day": first_day,
+                "last_day": last_day,
+            },
+        ).mappings().first()
+
+        debt_cash_inflows = float(debt_movement_result["debt_cash_inflows"] or 0)
+        debt_cash_outflows = float(debt_movement_result["debt_cash_outflows"] or 0)
+        debt_principal_movement = float(debt_movement_result["debt_principal_movement"] or 0)
+        debt_interest_movement = float(debt_movement_result["debt_interest_movement"] or 0)
+        debt_net_cash_flow = debt_cash_inflows - debt_cash_outflows
+
         total_budget = float(budget_result.scalar() or 0)
 
         return {
@@ -1070,6 +1113,10 @@ def get_dashboard(
             "income": total_income,
             "expenses": total_expenses,
             "cash_remaining": total_income - total_expenses,
+            "debt_cash_inflows": debt_cash_inflows,
+            "debt_cash_outflows": debt_cash_outflows,
+            "debt_net_cash_flow": debt_net_cash_flow,
+            "adjusted_cash_remaining": total_income - total_expenses + debt_net_cash_flow,
             "budget": total_budget,
             "budget_remaining": total_budget - total_expenses,
         }
@@ -1104,6 +1151,7 @@ def get_analytics(
                 FROM income
                 WHERE income_date BETWEEN :first_day AND :last_day
                   AND user_id = :user_id
+                  AND COALESCE(is_debt_related, FALSE) = FALSE
                 """
             ),
             {
@@ -1127,6 +1175,7 @@ def get_analytics(
                 WHERE transaction_type = 'expense'
                   AND transaction_date BETWEEN :first_day AND :last_day
                   AND user_id = :user_id
+                  AND COALESCE(is_debt_related, FALSE) = FALSE
                 """
             ),
             {
@@ -1137,6 +1186,35 @@ def get_analytics(
         )
 
         total_expenses = float(expense_result.scalar() or 0)
+
+        debt_movement_result = db.execute(
+            text("""
+                SELECT
+                    COALESCE(SUM(CASE
+                        WHEN movement_type = 'cash_inflow'
+                        THEN total_amount ELSE 0 END), 0) AS debt_cash_inflows,
+                    COALESCE(SUM(CASE
+                        WHEN movement_type = 'cash_outflow'
+                        THEN total_amount ELSE 0 END), 0) AS debt_cash_outflows,
+                    COALESCE(SUM(principal_amount), 0) AS debt_principal_movement,
+                    COALESCE(SUM(interest_amount), 0) AS debt_interest_movement
+                FROM debt_cash_movements
+                WHERE user_id = :user_id
+                  AND movement_date BETWEEN :first_day AND :last_day
+            """),
+            {
+                "user_id": user_id,
+                "first_day": first_day,
+                "last_day": last_day,
+            },
+        ).mappings().first()
+
+        debt_cash_inflows = float(debt_movement_result["debt_cash_inflows"] or 0)
+        debt_cash_outflows = float(debt_movement_result["debt_cash_outflows"] or 0)
+        debt_principal_movement = float(debt_movement_result["debt_principal_movement"] or 0)
+        debt_interest_movement = float(debt_movement_result["debt_interest_movement"] or 0)
+        debt_net_cash_flow = debt_cash_inflows - debt_cash_outflows
+
 
         # ----------------------------------------------------
         # BUDGET
@@ -1164,6 +1242,38 @@ def get_analytics(
         # ----------------------------------------------------
 
         today = date.today()
+
+        # ----------------------------------------------------
+        # ROLLING 30-DAY SPENDING AVERAGE
+        # ----------------------------------------------------
+
+        rolling_start_date = today - timedelta(days=29)
+
+        rolling_expense_result = db.execute(
+            text(
+                """
+                SELECT COALESCE(SUM(amount), 0)
+                FROM transactions
+                WHERE transaction_type = 'expense'
+                  AND transaction_date BETWEEN :rolling_start_date AND :today
+                  AND user_id = :user_id
+                  AND COALESCE(is_debt_related, FALSE) = FALSE
+                """
+            ),
+            {
+                "rolling_start_date": rolling_start_date,
+                "today": today,
+                "user_id": user_id,
+            },
+        )
+
+        rolling_30_day_expenses = float(
+            rolling_expense_result.scalar() or 0
+        )
+
+        rolling_30_day_average_spending = (
+            rolling_30_day_expenses / 30
+        )
 
         if today < first_day:
             days_elapsed = 0
@@ -1279,6 +1389,7 @@ def get_analytics(
                 WHERE t.transaction_type = 'expense'
                   AND t.transaction_date BETWEEN :first_day AND :last_day
                   AND t.user_id = :user_id
+                  AND COALESCE(t.is_debt_related, FALSE) = FALSE
                 ORDER BY t.amount DESC
                 LIMIT 1
                 """
@@ -1315,6 +1426,7 @@ def get_analytics(
                     AND t.transaction_type = 'expense'
                     AND t.transaction_date BETWEEN :first_day AND :last_day
                     AND t.user_id = :user_id
+                    AND COALESCE(t.is_debt_related, FALSE) = FALSE
                 WHERE c.type = 'expense'
                 GROUP BY c.id, c.name
                 ORDER BY amount DESC
@@ -1371,6 +1483,7 @@ def get_analytics(
                     AND t.transaction_type = 'expense'
                     AND t.transaction_date BETWEEN :first_day AND :last_day
                     AND t.user_id = :user_id
+                    AND COALESCE(t.is_debt_related, FALSE) = FALSE
                 WHERE c.type = 'expense'
                 GROUP BY
                     c.id,
@@ -1457,6 +1570,7 @@ def get_analytics(
                 WHERE transaction_type = 'expense'
                   AND transaction_date BETWEEN :first_day AND :last_day
                   AND user_id = :user_id
+                  AND COALESCE(is_debt_related, FALSE) = FALSE
                 GROUP BY transaction_date
                 ORDER BY transaction_date
                 """
@@ -1503,11 +1617,21 @@ def get_analytics(
                 "income": total_income,
                 "expenses": total_expenses,
                 "cash_remaining": cash_remaining,
+                "debt_cash_inflows": debt_cash_inflows,
+                "debt_cash_outflows": debt_cash_outflows,
+                "debt_net_cash_flow": debt_net_cash_flow,
+                "adjusted_cash_remaining": cash_remaining + debt_net_cash_flow,
+                "debt_principal_movement": debt_principal_movement,
+                "debt_interest_movement": debt_interest_movement,
                 "savings_rate": round(savings_rate, 2),
                 "days_elapsed": days_elapsed,
                 "days_in_month": days_in_month,
                 "average_daily_spending": round(
                     average_daily_spending,
+                    2,
+                ),
+                "rolling_30_day_average_spending": round(
+                    rolling_30_day_average_spending,
                     2,
                 ),
             },
@@ -1560,6 +1684,378 @@ def get_analytics(
 
     finally:
         db.close()
+
+
+
+# ============================================================
+# ADVANCED REPORTS - OTHRU PLUS
+# ============================================================
+
+@app.get("/reports/advanced")
+def get_advanced_reports(
+    start_month: Optional[str] = None,
+    end_month: Optional[str] = None,
+    current_user=Depends(require_feature("advanced_reports")),
+):
+    """
+    Plus-only financial reporting.
+    All financial queries are scoped to the authenticated user.
+    Maximum reporting period: 24 calendar months.
+    """
+
+    today = date.today()
+    current_month = today.replace(day=1)
+
+    def parse_month(value, default):
+        if not value:
+            return default
+
+        try:
+            year, month_number = map(int, value.split("-"))
+            if month_number < 1 or month_number > 12:
+                raise ValueError
+            return date(year, month_number, 1)
+        except (ValueError, TypeError):
+            raise HTTPException(
+                status_code=400,
+                detail="Months must use YYYY-MM format.",
+            )
+
+    default_start_index = current_month.year * 12 + current_month.month - 1 - 5
+    default_start = date(
+        default_start_index // 12,
+        default_start_index % 12 + 1,
+        1,
+    )
+
+    first_month = parse_month(start_month, default_start)
+    last_month = parse_month(end_month, current_month)
+
+    if first_month > last_month:
+        raise HTTPException(
+            status_code=400,
+            detail="Start month cannot be after end month.",
+        )
+
+    month_count = (
+        (last_month.year - first_month.year) * 12
+        + last_month.month - first_month.month + 1
+    )
+
+    if month_count > 24:
+        raise HTTPException(
+            status_code=400,
+            detail="Advanced reports support a maximum period of 24 months.",
+        )
+
+    first_day = first_month
+    last_day = date(
+        last_month.year,
+        last_month.month,
+        monthrange(last_month.year, last_month.month)[1],
+    )
+
+    user_id = current_user["id"]
+    db = SessionLocal()
+
+    try:
+        monthly_result = db.execute(
+            text("""
+                WITH monthly_income AS (
+                    SELECT
+                        date_trunc('month', income_date)::date AS month,
+                        SUM(amount) AS income
+                    FROM income
+                    WHERE user_id = :user_id
+                      AND income_date BETWEEN :first_day AND :last_day
+                      AND COALESCE(is_debt_related, FALSE) = FALSE
+                    GROUP BY 1
+                ),
+                monthly_expenses AS (
+                    SELECT
+                        date_trunc('month', transaction_date)::date AS month,
+                        SUM(amount) AS expenses
+                    FROM transactions
+                    WHERE user_id = :user_id
+                      AND transaction_type = 'expense'
+                      AND transaction_date BETWEEN :first_day AND :last_day
+                      AND COALESCE(is_debt_related, FALSE) = FALSE
+                    GROUP BY 1
+                )
+                SELECT
+                    TO_CHAR(
+                        COALESCE(i.month, e.month),
+                        'YYYY-MM'
+                    ) AS month,
+                    COALESCE(i.income, 0) AS income,
+                    COALESCE(e.expenses, 0) AS expenses
+                FROM monthly_income i
+                FULL OUTER JOIN monthly_expenses e
+                    ON i.month = e.month
+                ORDER BY COALESCE(i.month, e.month)
+            """),
+            {
+                "user_id": user_id,
+                "first_day": first_day,
+                "last_day": last_day,
+            },
+        ).mappings().all()
+
+        monthly_lookup = {}
+
+        for row in monthly_result:
+            income_amount = float(row["income"] or 0)
+            expense_amount = float(row["expenses"] or 0)
+
+            monthly_lookup[row["month"]] = {
+                "month": row["month"],
+                "income": round(income_amount, 2),
+                "expenses": round(expense_amount, 2),
+                "net_cash_flow": round(
+                    income_amount - expense_amount, 2
+                ),
+                "savings_rate": round(
+                    ((income_amount - expense_amount) / income_amount) * 100,
+                    2,
+                ) if income_amount > 0 else 0,
+            }
+
+        monthly_performance = []
+        cursor = first_month
+
+        while cursor <= last_month:
+            key = cursor.strftime("%Y-%m")
+            monthly_performance.append(
+                monthly_lookup.get(key, {
+                    "month": key,
+                    "income": 0,
+                    "expenses": 0,
+                    "net_cash_flow": 0,
+                    "savings_rate": 0,
+                })
+            )
+
+            next_index = cursor.year * 12 + cursor.month
+            cursor = date(
+                next_index // 12,
+                next_index % 12 + 1,
+                1,
+            )
+
+        category_result = db.execute(
+            text("""
+                SELECT
+                    c.id AS category_id,
+                    c.name AS category,
+                    SUM(t.amount) AS amount
+                FROM transactions t
+                LEFT JOIN categories c
+                    ON c.id = t.category_id
+                WHERE t.user_id = :user_id
+                  AND t.transaction_type = 'expense'
+                  AND t.transaction_date BETWEEN :first_day AND :last_day
+                  AND COALESCE(t.is_debt_related, FALSE) = FALSE
+                GROUP BY c.id, c.name
+                ORDER BY amount DESC
+            """),
+            {
+                "user_id": user_id,
+                "first_day": first_day,
+                "last_day": last_day,
+            },
+        ).mappings().all()
+
+        category_breakdown = [
+            {
+                "category_id": row["category_id"],
+                "category": row["category"] or "Uncategorised",
+                "amount": round(float(row["amount"] or 0), 2),
+            }
+            for row in category_result
+        ]
+
+        total_category_spending = sum(
+            item["amount"] for item in category_breakdown
+        )
+
+        for item in category_breakdown:
+            item["percentage"] = round(
+                item["amount"] / total_category_spending * 100, 2
+            ) if total_category_spending else 0
+
+        budget_result = db.execute(
+            text("""
+                WITH actual_spending AS (
+                    SELECT
+                        date_trunc('month', t.transaction_date)::date AS month,
+                        t.category_id,
+                        SUM(t.amount) AS spent
+                    FROM transactions t
+                    WHERE t.user_id = :user_id
+                      AND t.transaction_type = 'expense'
+                      AND t.transaction_date BETWEEN :first_day AND :last_day
+                      AND COALESCE(t.is_debt_related, FALSE) = FALSE
+                    GROUP BY 1, 2
+                )
+                SELECT
+                    TO_CHAR(b.budget_month, 'YYYY-MM') AS month,
+                    b.category_id,
+                    c.name AS category,
+                    b.budget_amount AS budget,
+                    COALESCE(a.spent, 0) AS spent
+                FROM budgets b
+                JOIN categories c
+                    ON c.id = b.category_id
+                LEFT JOIN actual_spending a
+                    ON a.month = b.budget_month
+                    AND a.category_id = b.category_id
+                WHERE b.user_id = :user_id
+                  AND b.budget_month BETWEEN :first_day AND :last_day
+                ORDER BY b.budget_month, c.name
+            """),
+            {
+                "user_id": user_id,
+                "first_day": first_day,
+                "last_day": last_day,
+            },
+        ).mappings().all()
+
+        budget_performance = []
+
+        for row in budget_result:
+            budget_amount = float(row["budget"] or 0)
+            spent_amount = float(row["spent"] or 0)
+
+            budget_performance.append({
+                "month": row["month"],
+                "category_id": row["category_id"],
+                "category": row["category"],
+                "budget": round(budget_amount, 2),
+                "spent": round(spent_amount, 2),
+                "remaining": round(budget_amount - spent_amount, 2),
+                "percentage_used": round(
+                    spent_amount / budget_amount * 100, 2
+                ) if budget_amount > 0 else 0,
+                "status": (
+                    "No Budget"
+                    if budget_amount <= 0 and spent_amount > 0
+                    else "Over Budget"
+                    if spent_amount > budget_amount
+                    else "On Budget"
+                ),
+            })
+
+        largest_result = db.execute(
+            text("""
+                SELECT
+                    t.id,
+                    t.transaction_date,
+                    t.amount,
+                    t.description,
+                    c.name AS category
+                FROM transactions t
+                LEFT JOIN categories c
+                    ON c.id = t.category_id
+                WHERE t.user_id = :user_id
+                  AND t.transaction_type = 'expense'
+                  AND t.transaction_date BETWEEN :first_day AND :last_day
+                  AND COALESCE(t.is_debt_related, FALSE) = FALSE
+                ORDER BY t.amount DESC, t.transaction_date DESC
+                LIMIT 10
+            """),
+            {
+                "user_id": user_id,
+                "first_day": first_day,
+                "last_day": last_day,
+            },
+        ).mappings().all()
+
+        largest_expenses = [
+            {
+                "id": row["id"],
+                "date": row["transaction_date"].isoformat(),
+                "amount": round(float(row["amount"] or 0), 2),
+                "description": row["description"],
+                "category": row["category"] or "Uncategorised",
+            }
+            for row in largest_result
+        ]
+
+        total_income = sum(
+            item["income"] for item in monthly_performance
+        )
+        total_expenses = sum(
+            item["expenses"] for item in monthly_performance
+        )
+
+        previous_income = (
+            monthly_performance[-2]["income"]
+            if len(monthly_performance) > 1 else 0
+        )
+        previous_expenses = (
+            monthly_performance[-2]["expenses"]
+            if len(monthly_performance) > 1 else 0
+        )
+
+        latest_income = (
+            monthly_performance[-1]["income"]
+            if monthly_performance else 0
+        )
+        latest_expenses = (
+            monthly_performance[-1]["expenses"]
+            if monthly_performance else 0
+        )
+
+        def percentage_change(current, previous):
+            if previous == 0:
+                return None
+            return round(
+                ((current - previous) / abs(previous)) * 100, 2
+            )
+
+        return {
+            "plan_required": "plus",
+            "period": {
+                "start_month": first_month.strftime("%Y-%m"),
+                "end_month": last_month.strftime("%Y-%m"),
+                "months": month_count,
+            },
+            "summary": {
+                "total_income": round(total_income, 2),
+                "total_expenses": round(total_expenses, 2),
+                "net_cash_flow": round(
+                    total_income - total_expenses, 2
+                ),
+                "overall_savings_rate": round(
+                    ((total_income - total_expenses) / total_income) * 100,
+                    2,
+                ) if total_income > 0 else 0,
+                "average_monthly_income": round(
+                    total_income / month_count, 2
+                ),
+                "average_monthly_expenses": round(
+                    total_expenses / month_count, 2
+                ),
+            },
+            "comparisons": {
+                "latest_month": monthly_performance[-1]["month"],
+                "income_change_percentage": percentage_change(
+                    latest_income, previous_income
+                ),
+                "expense_change_percentage": percentage_change(
+                    latest_expenses, previous_expenses
+                ),
+            },
+            "monthly_performance": monthly_performance,
+            "category_breakdown": category_breakdown,
+            "budget_performance": budget_performance,
+            "largest_expenses": largest_expenses,
+        }
+
+    finally:
+        db.close()
+
+
 
 # ============================================================
 # SAVINGS GOALS

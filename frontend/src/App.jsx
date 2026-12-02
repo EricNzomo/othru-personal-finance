@@ -1,12 +1,46 @@
-import { useEffect, useMemo, useState } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import { SecureStorage } from "@aparajita/capacitor-secure-storage";
 import { GoogleSignIn } from "@capawesome/capacitor-google-sign-in";
 import "./App.css";
 import MpesaImport from "./MpesaImport";
+import Bills from "./Bills";
+import Debts from "./Debts";
+import SalaryForecast from "./SalaryForecast";
+import Subscription from "./Subscription";
+import AdvancedReports from "./AdvancedReports";
+
+const SidebarIcon = ({ name }) => {
+  const icons = {
+    home: <><rect x="3" y="3" width="8" height="8" rx="1.5" /><rect x="13" y="3" width="8" height="5" rx="1.5" /><rect x="13" y="10" width="8" height="11" rx="1.5" /><rect x="3" y="13" width="8" height="8" rx="1.5" /></>,
+    transactions: <><path d="M7 7h13l-3-3" /><path d="m20 7-3 3" /><path d="M17 17H4l3-3" /><path d="m4 17 3 3" /></>,
+    budgets: <><rect x="3" y="5" width="18" height="15" rx="2" /><path d="M3 9h18M7 15h4" /><path d="M7 5V3h11" /></>,
+    bills: <><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" /><path d="M9 8h6M9 12h6M9 16h3" /></>,
+    savings: <><path d="M4 10c0-3 3-5 8-5s8 2 8 5v6c0 3-3 5-8 5s-8-2-8-5z" /><path d="M4 12H2v4h3M20 12h2v3h-3M9 9h.01M15 9h.01" /><path d="M12 5V3" /></>,
+    insights: <><path d="M4 19V5M4 19h17" /><path d="m7 15 4-4 3 2 6-7" /><path d="M16 6h4v4" /></>,
+    more: <><rect x="6" y="2" width="12" height="20" rx="2" /><path d="M10 5h4M11 18h2" /><path d="M9 9h6v5H9z" /></>,
+    profile: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3-7 8-7s8 3 8 7" /></>,
+  };
+
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="21"
+      height="21"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {icons[name]}
+    </svg>
+  );
+};
 
 const API_BASE =
-  import.meta.env.VITE_API_BASE_URL || "http://192.168.0.108:8000";
+  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
 const today = () => {
   const date = new Date();
@@ -75,6 +109,7 @@ const [authReady, setAuthReady] = useState(false);
 
   const [selectedMonth, setSelectedMonth] = useState(currentMonth);
   const [activeTab, setActiveTab] = useState("home");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [expandedForm, setExpandedForm] = useState(null);
   const [transactionSearch, setTransactionSearch] = useState("");
   const [transactionCategoryFilter, setTransactionCategoryFilter] = useState("all");
@@ -92,6 +127,8 @@ const [authReady, setAuthReady] = useState(false);
   const [budgets, setBudgets] = useState([]);
   const [dashboard, setDashboard] = useState(null);
   const [analytics, setAnalytics] = useState(null);
+  const [debtSummary, setDebtSummary] = useState(null);
+  const [financialHealthScore, setFinancialHealthScore] = useState(null);
   const [profile, setProfile] = useState(null);
 
   // Savings goals and contributions
@@ -410,6 +447,7 @@ if (registerForm.password !== registerForm.confirm_password) {
     setBudgets([]);
     setDashboard(null);
     setAnalytics(null);
+    setDebtSummary(null);
     setBudgetInputs({});
 
     setEditingExpenseId(null);
@@ -521,6 +559,7 @@ setProfile(profileData);
       dashboardResponse,
       analyticsResponse,
       savingsGoalsResponse,
+      debtSummaryResponse,
     ] = await Promise.all([
       fetch(`${API_BASE}/categories`, { headers }),
       fetch(`${API_BASE}/transactions`, { headers }),
@@ -529,6 +568,7 @@ setProfile(profileData);
       fetch(`${API_BASE}/dashboard?month=${selectedMonth}`, { headers }),
       fetch(`${API_BASE}/analytics?month=${selectedMonth}`, { headers }),
       fetch(`${API_BASE}/savings-goals`, { headers }),
+      fetch(`${API_BASE}/debts/summary`, { headers }),
     ]);
 
     const responses = [
@@ -539,6 +579,7 @@ setProfile(profileData);
       dashboardResponse,
       analyticsResponse,
       savingsGoalsResponse,
+      debtSummaryResponse,
     ];
 
     const failedResponse = responses.find(
@@ -567,6 +608,7 @@ setProfile(profileData);
       dashboardData,
       analyticsData,
       savingsGoalsData,
+      debtSummaryData,
     ] = await Promise.all(
       responses.map((response) => response.json())
     );
@@ -578,6 +620,7 @@ setProfile(profileData);
     setDashboard(dashboardData);
     setAnalytics(analyticsData);
     setSavingsGoals(savingsGoalsData);
+    setDebtSummary(debtSummaryData);
 
     const inputValues = {};
 
@@ -592,6 +635,25 @@ setProfile(profileData);
     });
 
     setBudgetInputs(inputValues);
+
+    // Load the rolling 90-day Financial Health assessment independently.
+    try {
+      const healthResponse = await fetch(
+        `${API_BASE}/financial-health/score`,
+        { headers }
+      );
+
+      if (healthResponse.ok) {
+        const healthData = await healthResponse.json();
+        setFinancialHealthScore(healthData);
+      } else {
+        setFinancialHealthScore(null);
+        console.warn("Financial Health assessment unavailable.");
+      }
+    } catch (healthError) {
+      setFinancialHealthScore(null);
+      console.warn("Unable to load Financial Health assessment:", healthError);
+    }
   } catch (err) {
     showError(err.message || "Unable to load dashboard data.");
   } finally {
@@ -1630,6 +1692,12 @@ try {
     analytics?.summary?.cash_remaining || 0
   );
 
+  const debtCashInflows = Number(analytics?.summary?.debt_cash_inflows || 0);
+  const debtCashOutflows = Number(analytics?.summary?.debt_cash_outflows || 0);
+  const debtNetCashFlow = Number(analytics?.summary?.debt_net_cash_flow || 0);
+  const adjustedCashRemaining = Number(
+    analytics?.summary?.adjusted_cash_remaining ?? cashRemaining
+  );
   const budgetTotal = Number(analytics?.budget?.total || 0);
 
   const budgetRemaining = Number(
@@ -1664,8 +1732,8 @@ try {
     analytics?.spending_pace?.difference || 0
   );
 
-  const financialHealth = analytics?.financial_health || "—";
-  const spendingPace = analytics?.spending_pace?.status || "—";
+  const financialHealth = analytics?.financial_health || "-";
+  const spendingPace = analytics?.spending_pace?.status || "-";
 
   const maxCategorySpending = Math.max(
     1,
@@ -1861,7 +1929,7 @@ try {
                 </div>
 
                 <button className="auth-submit-button" type="submit" disabled={authSubmitting}>
-                  {authSubmitting ? <><span className="button-spinner" aria-hidden="true"></span> Signing in...</> : <>Sign in <span aria-hidden="true">→</span></>}
+                  {authSubmitting ? <><span className="button-spinner" aria-hidden="true"></span> Signing in...</> : <>Sign in <span aria-hidden="true">?</span></>}
                 </button>
                 <div className="auth-divider">
   <span>OR</span>
@@ -1998,7 +2066,7 @@ try {
   />
 </div>
                 <button className="auth-submit-button" type="submit" disabled={authSubmitting}>
-                  {authSubmitting ? <><span className="button-spinner" aria-hidden="true"></span> Creating account...</> : <>Create account <span aria-hidden="true">→</span></>}
+                  {authSubmitting ? <><span className="button-spinner" aria-hidden="true"></span> Creating account...</> : <>Create account <span aria-hidden="true">?</span></>}
                 </button>
               </form>
             )}
@@ -2013,10 +2081,10 @@ try {
                 <>Already have an account? <button type="button" className="auth-link-button" onClick={() => switchAuthMode("login")} disabled={authSubmitting}>Sign in</button></>
               )}
             </div>
-            <div className="auth-security-note"><span aria-hidden="true">▣</span> Your financial information is for your account only.</div>
+            <div className="auth-security-note"><span aria-hidden="true">[ ]</span> Your financial information is for your account only.</div>
           </section>
         </div>
-        <footer className="auth-page-footer">OTHRU PERSONAL FINANCE <span>•</span> TAKE CONTROL OF YOUR MONEY</footer>
+        <footer className="auth-page-footer">OTHRU PERSONAL FINANCE <span>|</span> TAKE CONTROL OF YOUR MONEY</footer>
       </div>
     );
   }
@@ -2026,8 +2094,90 @@ try {
   // ================================================
 
   return (
-    <div className="app">
+    <div className="app-shell">
+      {sidebarOpen && (
+        <button
+          type="button"
+          className="sidebar-backdrop"
+          aria-label="Close navigation"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      <aside className={`app-sidebar ${sidebarOpen ? "open" : ""}`} aria-label="Main navigation">
+        <div className="sidebar-heading">
+          <div className="sidebar-brand">
+            <span className="dashboard-brand-mark">O</span>
+            <span>OTHRU<small>PERSONAL FINANCE</small></span>
+          </div>
+          <button
+            type="button"
+            className="sidebar-close"
+            aria-label="Close navigation"
+            onClick={() => setSidebarOpen(false)}
+          >
+            ?
+          </button>
+        </div>
+
+        <div className="sidebar-section-label">WORKSPACE</div>
+        <nav className="sidebar-navigation">
+          {[
+            { id: "home", label: "Home", icon: "home" },
+            { id: "transactions", label: "Transactions", icon: "transactions" },
+            { id: "budgets", label: "Budgets", icon: "budgets" },
+            { id: "bills", label: "Bills", icon: "bills" },
+            { id: "debts", label: "Debt Management", icon: "budgets" },
+            { id: "savings", label: "Savings", icon: "savings" },
+            { id: "insights", label: "Insights", icon: "insights" },
+            { id: "advanced-reports", label: "Advanced Reports", icon: "insights" },
+            { id: "more", label: "M-Pesa", icon: "more" },
+            { id: "profile", label: "Profile", icon: "profile" },
+            { id: "subscription", label: "Subscription", icon: "profile" },
+          ].map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`sidebar-nav-item ${activeTab === item.id ? "active" : ""}`}
+              onClick={() => {
+                setActiveTab(item.id);
+                setSidebarOpen(false);
+                if (["bills", "debts", "savings", "more", "profile", "subscription"].includes(item.id)) {
+                  setExpandedForm(null);
+                }
+              }}
+              aria-current={activeTab === item.id ? "page" : undefined}
+            >
+              <span className={`sidebar-nav-icon ${item.id === "more" ? "sidebar-nav-icon--mpesa" : ""}`}>
+                {item.id === "more" ? (
+                  <img src="/images/mpesa-logo.png" alt="M-PESA" />
+                ) : (
+                  <SidebarIcon name={item.icon} />
+                )}
+              </span>
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </nav>
+
+        <div className="sidebar-footer">
+          OTHRU Personal Finance
+          <br />
+          Your money. Your clarity.
+        </div>
+      </aside>
+
+      <main className="app">
       <header className="app-header">
+        <button
+          type="button"
+          className="dashboard-menu-toggle"
+          aria-label="Open navigation"
+          aria-expanded={sidebarOpen}
+          onClick={() => setSidebarOpen(true)}
+        >
+          ?
+        </button>
         <div className="dashboard-heading">
           <div className="dashboard-brand-label"><span className="dashboard-brand-mark">O</span> OTHRU <span>PERSONAL FINANCE</span></div>
           {activeTab === "home" && (
@@ -2038,7 +2188,7 @@ try {
                   : "Your Personal Finance Dashboard"}
               </h1>
               <p>
-                Track, manage and understand your money — your financial overview at a glance.
+                Track, manage and understand your money - your financial overview at a glance.
               </p>
             </>
         )}
@@ -2132,13 +2282,13 @@ try {
 
             <div className="dashboard-quick-actions" aria-label="Quick actions">
               <button type="button" className="quick-action quick-action-primary" onClick={() => { setActiveTab("transactions"); setExpandedForm("expense"); setEditingExpenseId(null); setExpenseForm(emptyExpenseForm()); clearMessages(); }}>
-                <span className="quick-action-icon" aria-hidden="true">＋</span><span><strong>Add expense</strong><small>Record money spent</small></span>
+                <span className="quick-action-icon" aria-hidden="true">+</span><span><strong>Add expense</strong><small>Record money spent</small></span>
               </button>
               <button type="button" className="quick-action" onClick={() => { setActiveTab("transactions"); setExpandedForm("income"); setEditingIncomeId(null); setIncomeForm(emptyIncomeForm()); clearMessages(); }}>
-                <span className="quick-action-icon" aria-hidden="true">↗</span><span><strong>Add income</strong><small>Record money received</small></span>
+                <span className="quick-action-icon" aria-hidden="true">?</span><span><strong>Add income</strong><small>Record money received</small></span>
               </button>
               <button type="button" className="quick-action" onClick={() => { setActiveTab("more"); setExpandedForm(null); clearMessages(); }}>
-                <span className="quick-action-icon" aria-hidden="true">•••</span><span><strong>Import M-Pesa</strong><small>Parse and review records</small></span>
+                <span className="quick-action-icon" aria-hidden="true">|||</span><span><strong>Import M-Pesa</strong><small>Parse and review records</small></span>
               </button>
             </div>
 
@@ -2158,7 +2308,26 @@ try {
                 <strong>{formatMoney(budgetTotal)}</strong>
               </div>
 
+
               <div className="summary-card">
+                <span>Debt Cash Inflows</span>
+                <strong>{formatMoney(debtCashInflows)}</strong>
+              </div>
+
+              <div className="summary-card">
+                <span>Debt Cash Outflows</span>
+                <strong>{formatMoney(debtCashOutflows)}</strong>
+              </div>
+
+              <div className="summary-card">
+                <span>Net Debt Cash Flow</span>
+                <strong>{formatMoney(debtNetCashFlow)}</strong>
+              </div>
+
+              <div className="summary-card">
+                <span>Adjusted Cash Remaining</span>
+                <strong>{formatMoney(adjustedCashRemaining)}</strong>
+              </div>      <div className="summary-card">
                 <span>Budget Remaining</span>
                 <strong>{formatMoney(budgetRemaining)}</strong>
               </div>
@@ -2194,7 +2363,7 @@ try {
                 <span>Highest Spending Day</span>
                 <strong>
                   {highestSpendingDay.day > 0
-                    ? `${highestSpendingDay.day} — ${formatMoney(
+                    ? `${highestSpendingDay.day} - ${formatMoney(
                         highestSpendingDay.amount
                       )}`
                     : "No spending yet"}
@@ -2296,7 +2465,7 @@ try {
                 <span>Highest daily spending</span>
                 <strong>
                   {monthlyChartHighestSpendingDay.day > 0
-                    ? `${monthlyChartHighestSpendingDay.day} — ${formatMoney(
+                    ? `${monthlyChartHighestSpendingDay.day} - ${formatMoney(
                         monthlyChartHighestSpendingDay.amount
                       )}`
                     : "No spending yet"}
@@ -2500,14 +2669,14 @@ try {
                 onClick={() => setExpandedForm((current) => current === "expense" ? null : "expense")}
               >
                 <span className="form-accordion-heading">
-                  <span className="form-accordion-icon" aria-hidden="true">{expandedForm === "expense" ? "−" : "+"}</span>
+                  <span className="form-accordion-icon" aria-hidden="true">{expandedForm === "expense" ? "-" : "+"}</span>
                   <span>
                     <strong>{editingExpenseId ? "Edit Expense" : "Add Expense"}</strong>
                     <small>Record your spending for {selectedMonthLabel}.</small>
                   </span>
                 </span>
                 <span className="form-accordion-chevron" aria-hidden="true">
-                  {expandedForm === "expense" ? "−" : "+"}
+                  {expandedForm === "expense" ? "-" : "+"}
                 </span>
               </button>
 
@@ -2608,14 +2777,14 @@ try {
                 onClick={() => setExpandedForm((current) => current === "income" ? null : "income")}
               >
                 <span className="form-accordion-heading">
-                  <span className="form-accordion-icon" aria-hidden="true">＋</span>
+                  <span className="form-accordion-icon" aria-hidden="true">+</span>
                   <span>
                     <strong>{editingIncomeId ? "Edit Income" : "Add Income"}</strong>
                     <small>Record money received during the month.</small>
                   </span>
                 </span>
                 <span className="form-accordion-chevron" aria-hidden="true">
-                  {expandedForm === "income" ? "−" : "+"}
+                  {expandedForm === "income" ? "-" : "+"}
                 </span>
               </button>
 
@@ -2846,6 +3015,178 @@ try {
               </div>
             </div>
 
+            {/* ROLLING 90-DAY FINANCIAL HEALTH SCORE */}
+
+            <section className="financial-health-panel">
+              <div className="financial-health-heading">
+                <div>
+                  <h3>Financial Health Score</h3>
+                  <p>
+                    Your financial wellness assessment over the rolling
+                    90-day period.
+                  </p>
+                </div>
+
+                <span className="financial-health-period">
+                  Last 90 days
+                </span>
+              </div>
+
+              <div className="financial-health-overview">
+                <div className="financial-health-score-area">
+                  <div
+                    className="financial-health-score-ring"
+                    style={{
+                      background: financialHealthScore?.score !== null &&
+                        financialHealthScore?.score !== undefined
+                        ? `conic-gradient(#0f9f8f ${financialHealthScore.score}%, #e2e8f0 ${financialHealthScore.score}%)`
+                        : "#e2e8f0"
+                    }}
+                  >
+                    <div className="financial-health-score-inner">
+                      <strong>
+                        {financialHealthScore?.score ?? "--"}
+                      </strong>
+                      <span>out of 100</span>
+                    </div>
+                  </div>
+
+                  <div className="financial-health-rating">
+                    <strong>
+                      {financialHealthScore?.rating || "Assessment unavailable"}
+                    </strong>
+                    <span>
+                      {financialHealthScore
+                        ? `${financialHealthScore.data_coverage_percent}% data coverage`
+                        : "Unable to retrieve assessment"}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="financial-health-components">
+                  <h4>Score breakdown</h4>
+
+                  {financialHealthScore?.components
+                    ? Object.entries(financialHealthScore.components).map(
+                        ([key, component]) => {
+                          const percentage = component.score === null
+                            ? 0
+                            : Math.min(
+                                100,
+                                Math.max(
+                                  0,
+                                  (component.score / component.weight) * 100
+                                )
+                              );
+
+                          return (
+                            <div className="financial-health-component" key={key}>
+                              <div className="financial-health-component-label">
+                                <span>{component.name}</span>
+                                <strong>
+                                  {component.score === null
+                                    ? "Not assessed"
+                                    : `${component.score}/${component.weight}`}
+                                </strong>
+                              </div>
+
+                              <div className="financial-health-track">
+                                <div
+                                  className="financial-health-fill"
+                                  style={{ width: `${percentage}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        }
+                      )
+                    : (
+                      <p className="financial-health-empty">
+                        Your assessment will appear here when available.
+                      </p>
+                    )}
+                </div>
+              </div>
+
+              <div className="financial-health-recommendations">
+                <h4>Recommended actions</h4>
+
+                {financialHealthScore?.recommendations?.length > 0 ? (
+                  <ol>
+                    {financialHealthScore.recommendations.map(
+                      (recommendation, index) => (
+                        <li key={index}>{recommendation}</li>
+                      )
+                    )}
+                  </ol>
+                ) : (
+                  <p>
+                    Recommendations will appear when sufficient assessment
+                    data is available.
+                  </p>
+                )}
+              </div>
+
+              {financialHealthScore && (
+                <div className="financial-health-footer">
+                  <span>
+                    Assessment period: {financialHealthScore.period_start}
+                    {" "}to{" "}
+                    {financialHealthScore.period_end}
+                  </span>
+
+                  <p>{financialHealthScore.disclaimer}</p>
+                </div>
+              )}
+            </section>
+
+            <SalaryForecast
+              availableCash={adjustedCashRemaining}
+              averageDailySpending={analytics?.summary?.rolling_30_day_average_spending ?? 0}
+              selectedMonth={selectedMonth}
+              totalLiabilities={debtSummary?.total_owed ?? 0}
+              overdueLiabilities={debtSummary?.overdue_liability_amount ?? 0}
+              upcomingDebt={debtSummary?.due_30_days_amount ?? 0}
+/>
+            <div style={{ marginTop: "24px" }}>
+              <div className="panel-header">
+                <div>
+                  <h3>Debt Exposure</h3>
+                  <p>Your outstanding borrowing and upcoming repayment obligations.</p>
+                </div>
+              </div>
+
+              <div className="summary-grid">
+                <div className="summary-card">
+                  <span>Outstanding Liabilities</span>
+                  <strong>{formatMoney(debtSummary?.total_owed || 0)}</strong>
+                  <small>Total amount you still owe.</small>
+                </div>
+
+                <div className="summary-card">
+                  <span>Overdue Liabilities</span>
+                  <strong>{formatMoney(debtSummary?.overdue_liability_amount || 0)}</strong>
+                  <small>Borrowed debt past its due date.</small>
+                </div>
+
+                <div className="summary-card">
+                  <span>Due Within 30 Days</span>
+                  <strong>{formatMoney(debtSummary?.due_30_days_amount || 0)}</strong>
+                  <small>Outstanding debt with a due date in the next 30 days.</small>
+                </div>
+
+                <div className="summary-card">
+                  <span>Upcoming Obligations</span>
+                  <strong>{Number(debtSummary?.due_30_days_count || 0)}</strong>
+                  <small>Borrowed debts due within the next 30 days.</small>
+                </div>
+              </div>
+
+              <p style={{ fontSize: "12px", color: "#64748b", marginTop: "10px" }}>
+                These figures use recorded debt balances and due dates.
+                They do not represent scheduled instalments.
+              </p>
+            </div>
             <div
               style={{
                 marginTop: "18px",
@@ -3077,7 +3418,38 @@ try {
               </table>
             </div>
           </section>
-                    {/* SAVINGS GOALS */}
+                              <section className="panel" hidden={activeTab !== "debts"}>
+            <Debts
+              apiBase={API_BASE}
+              token={token}
+              onSaved={fetchData}
+            />
+          </section>
+
+                              <section className="panel" hidden={activeTab !== "bills"}>
+            <Bills
+              apiBase={API_BASE}
+              token={token}
+              categories={categories}
+              onSaved={fetchData}
+              showMessage={showMessage}
+              showError={showError}
+            />
+          </section>
+
+          <section className="panel" hidden={activeTab !== "subscription"}>
+            <Subscription apiBase={API_BASE} token={token} />
+          </section>
+
+          <section className="panel" hidden={activeTab !== "advanced-reports"}>
+            <AdvancedReports
+              apiBase={API_BASE}
+              token={token}
+              onUpgrade={() => setActiveTab("subscription")}
+            />
+          </section>
+
+{/* SAVINGS GOALS */}
 
           <section className="panel" hidden={activeTab !== "savings"}>
             <div className="panel-header">
@@ -3507,7 +3879,7 @@ try {
                         </td>
 
                         <td>
-                          {contribution.notes || "—"}
+                          {contribution.notes || "-"}
                         </td>
                       </tr>
                     ))}
@@ -3612,7 +3984,7 @@ try {
                       <div className="trend-bar expense-bar" style={{ height: `${Math.max(item.expenses > 0 ? 4 : 0, item.expenses / maxValue * 100)}%` }} title={`Expenses: ${formatMoney(item.expenses)}`} />
                     </div>
                     <span>{item.label}</span>
-                    <small>{item.net >= 0 ? "+" : "−"}{formatMoney(Math.abs(item.net))}</small>
+                    <small>{item.net >= 0 ? "+" : "-"}{formatMoney(Math.abs(item.net))}</small>
                   </div>;
                 })}
               </div>
@@ -3629,7 +4001,7 @@ try {
 
             <div className="panel chart-panel">
               <div className="panel-header"><div><h2>Budget vs actual by category</h2><p>Compare the planned budget with actual spending for {selectedMonthLabel}.</p></div></div>
-              {budgetActualData.length ? <div className="comparison-chart">{budgetActualData.map((item) => { const max = Math.max(1, ...budgetActualData.flatMap((entry) => [entry.budget, entry.spent])); return <div className="comparison-row" key={item.category}><div className="comparison-label"><span>{item.category}</span><small>Budget {formatMoney(item.budget)} · Spent {formatMoney(item.spent)}</small></div><div className="comparison-pair"><div className="comparison-track" title={`Budget: ${formatMoney(item.budget)}`}><span className="comparison-budget" style={{ width: `${item.budget / max * 100}%` }} /></div><div className="comparison-track" title={`Actual: ${formatMoney(item.spent)}`}><span className="comparison-spent" style={{ width: `${item.spent / max * 100}%` }} /></div></div></div>; })}<div className="chart-legend"><span><i className="legend-budget" /> Budget</span><span><i className="legend-expense" /> Actual spending</span></div></div> : <p className="empty-state">Set a budget or record spending to compare performance.</p>}
+              {budgetActualData.length ? <div className="comparison-chart">{budgetActualData.map((item) => { const max = Math.max(1, ...budgetActualData.flatMap((entry) => [entry.budget, entry.spent])); return <div className="comparison-row" key={item.category}><div className="comparison-label"><span>{item.category}</span><small>Budget {formatMoney(item.budget)} | Spent {formatMoney(item.spent)}</small></div><div className="comparison-pair"><div className="comparison-track" title={`Budget: ${formatMoney(item.budget)}`}><span className="comparison-budget" style={{ width: `${item.budget / max * 100}%` }} /></div><div className="comparison-track" title={`Actual: ${formatMoney(item.spent)}`}><span className="comparison-spent" style={{ width: `${item.spent / max * 100}%` }} /></div></div></div>; })}<div className="chart-legend"><span><i className="legend-budget" /> Budget</span><span><i className="legend-expense" /> Actual spending</span></div></div> : <p className="empty-state">Set a budget or record spending to compare performance.</p>}
             </div>
 
             <div className="panel chart-panel">
@@ -3867,86 +4239,7 @@ try {
         </>
       )}
 
-            <nav className="bottom-navigation" aria-label="Main navigation">
-        <button
-          type="button"
-          className={`nav-item ${activeTab === "home" ? "active" : ""}`}
-          onClick={() => setActiveTab("home")}
-          aria-current={activeTab === "home" ? "page" : undefined}
-        >
-          <span className="nav-icon" aria-hidden="true">⌂</span>
-          <span>Home</span>
-        </button>
-
-        <button
-          type="button"
-          className={`nav-item ${activeTab === "transactions" ? "active" : ""}`}
-          onClick={() => setActiveTab("transactions")}
-          aria-current={activeTab === "transactions" ? "page" : undefined}
-        >
-          <span className="nav-icon" aria-hidden="true">↔</span>
-          <span>Transactions</span>
-        </button>
-
-        <button
-          type="button"
-          className={`nav-item ${activeTab === "budgets" ? "active" : ""}`}
-          onClick={() => setActiveTab("budgets")}
-          aria-current={activeTab === "budgets" ? "page" : undefined}
-        >
-          <span className="nav-icon" aria-hidden="true">◎</span>
-          <span>Budgets</span>
-        </button>
-
-        <button
-          type="button"
-          className={`nav-item ${activeTab === "savings" ? "active" : ""}`}
-          onClick={() => {
-            setActiveTab("savings");
-            setExpandedForm(null);
-          }}
-          aria-current={activeTab === "savings" ? "page" : undefined}
-        >
-          <span className="nav-icon" aria-hidden="true">♧</span>
-          <span>Savings</span>
-        </button>
-
-        <button
-          type="button"
-          className={`nav-item ${activeTab === "insights" ? "active" : ""}`}
-          onClick={() => setActiveTab("insights")}
-          aria-current={activeTab === "insights" ? "page" : undefined}
-        >
-          <span className="nav-icon" aria-hidden="true">▥</span>
-          <span>Insights</span>
-        </button>
-
-        <button
-          type="button"
-          className={`nav-item ${activeTab === "more" ? "active" : ""}`}
-          onClick={() => {
-            setActiveTab("more");
-            setExpandedForm(null);
-          }}
-          aria-label="Open M-Pesa statement and SMS parser"
-          aria-current={activeTab === "more" ? "page" : undefined}
-        >
-          <span className="nav-icon" aria-hidden="true">•••</span>
-          <span>M-Pesa</span>
-        </button>
-                <button
-          type="button"
-          className={`nav-item ${activeTab === "profile" ? "active" : ""}`}
-          onClick={() => {
-            setActiveTab("profile");
-            setExpandedForm(null);
-          }}
-          aria-current={activeTab === "profile" ? "page" : undefined}
-        >
-          <span className="nav-icon" aria-hidden="true">♙</span>
-          <span>Profile</span>
-        </button>
-      </nav>
+    </main>
     </div>
   );
 }

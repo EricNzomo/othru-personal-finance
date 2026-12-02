@@ -1,0 +1,52 @@
+﻿.debts-page { display: grid; gap: 22px; color: var(--text-primary, #202938); }
+.debts-heading, .debts-list-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.debts-heading h2 { margin: 5px 0; font-size: 25px; }
+.debts-heading p, .debts-list-heading p { margin: 4px 0 0; color: var(--text-secondary, #718096); }
+.debts-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 1.2px; color: #149b88; }
+.debts-primary-btn, .debts-secondary-btn { border: 0; border-radius: 9px; padding: 11px 17px; font-weight: 650; cursor: pointer; }
+.debts-primary-btn { background: #119b87; color: white; }
+.debts-primary-btn:disabled { opacity: .6; cursor: wait; }
+.debts-secondary-btn { background: #edf1f5; color: #344054; }
+.debts-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.debts-summary-card, .debts-form, .debts-list-panel { background: var(--panel-bg, #fff); border: 1px solid var(--border-color, #e7ebf0); border-radius: 13px; padding: 19px; }
+.debts-summary-card { display: grid; gap: 8px; }
+.debts-summary-card span { color: var(--text-secondary, #718096); font-size: 13px; }
+.debts-summary-card strong { font-size: 22px; overflow-wrap: anywhere; }
+.debts-summary-card small { color: var(--text-secondary, #8993a2); }
+.debts-positive { color: #119b70; }
+.debts-negative { color: #d34e5b; }
+.debts-form h3, .debts-list-heading h3 { margin: 0; font-size: 17px; }
+.debts-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; margin-top: 18px; }
+.debts-form-grid label { display: grid; gap: 7px; font-size: 13px; font-weight: 600; color: var(--text-secondary, #596579); }
+.debts-form-grid input, .debts-form-grid select, .debts-form-grid textarea, .debts-list-heading select { width: 100%; min-width: 0; border: 1px solid var(--border-color, #dce2e9); border-radius: 8px; padding: 11px; background: var(--input-bg, #fff); color: var(--text-primary, #202938); font: inherit; }
+.debts-full-width { grid-column: 1 / -1; }
+.debts-form-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 17px; }
+.debts-form-hint { color: var(--text-secondary, #718096); font-size: 13px; }
+.debts-list-heading { margin-bottom: 17px; }
+.debts-list-heading select { width: auto; min-width: 155px; }
+.debts-table-wrap { width: 100%; overflow-x: auto; }
+.debts-table { width: 100%; border-collapse: collapse; min-width: 850px; font-size: 13px; }
+.debts-table th, .debts-table td { padding: 13px 10px; border-bottom: 1px solid var(--border-color, #edf0f4); text-align: left; vertical-align: middle; }
+.debts-table th { color: var(--text-secondary, #778294); font-weight: 650; white-space: nowrap; }
+.debts-table td strong, .debts-table td small { display: block; }
+.debts-table td small { margin-top: 4px; color: var(--text-secondary, #8993a2); }
+.debts-status { display: inline-block; border-radius: 20px; padding: 5px 9px; font-size: 11px; text-transform: capitalize; font-weight: 700; }
+.debts-status-active { background: #e6f5ef; color: #16845e; }
+.debts-status-overdue { background: #fff0ed; color: #c34b40; }
+.debts-status-settled { background: #edf0f4; color: #657184; }
+.debts-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.debts-actions button { border: 0; border-radius: 6px; padding: 6px 8px; background: #eaf5f3; color: #087e70; cursor: pointer; font-size: 11px; font-weight: 650; }
+.debts-actions .debts-delete-btn { background: #fff0ef; color: #c34b40; }
+.debts-empty { text-align: center; padding: 35px 12px; color: var(--text-secondary, #778294); }
+.debts-empty strong { display: block; color: var(--text-primary, #344054); margin-bottom: 7px; }
+.debts-alert { padding: 12px 15px; border-radius: 8px; font-size: 13px; }
+.debts-alert-error { background: #fff0ef; color: #b83c38; }
+.debts-alert-success { background: #e8f7f0; color: #16845e; }
+.debts-modal-backdrop { position: fixed; inset: 0; z-index: 1000; background: #10182888; display: grid; place-items: center; padding: 18px; }
+.debts-history-modal { width: min(620px, 100%); max-height: 85vh; overflow: auto; background: var(--panel-bg, #fff); color: var(--text-primary, #202938); border-radius: 14px; padding: 22px; }
+.debts-history-list { display: grid; gap: 10px; }
+.debts-history-row { display: flex; justify-content: space-between; gap: 15px; padding: 13px 0; border-bottom: 1px solid var(--border-color, #edf0f4); }
+.debts-history-row div { display: grid; gap: 5px; }
+.debts-history-row small, .debts-history-row span { color: var(--text-secondary, #718096); font-size: 12px; }
+@media (max-width: 900px) { .debts-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .debts-heading, .debts-list-heading { align-items: flex-start; flex-direction: column; } .debts-form-grid { grid-template-columns: 1fr; } .debts-full-width { grid-column: auto; } .debts-summary-card { padding: 14px; } .debts-summary-card strong { font-size: 18px; } .debts-history-row { flex-direction: column; } }
